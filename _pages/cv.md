@@ -17,17 +17,13 @@ Education
 
 Work experience
 ======
-* 2025.10-2026.12: Software Engineer
-  * ByteDance
-  * Seed-LBPE-aPaaS-Data (formerly Feishu LBPE-aPaaS-Data)
+* 2025.10-2026.12: ByteDance · Seed-LBPE-aPaaS-Data (formerly Feishu LBPE-aPaaS-Data) · Software Engineer
   * Miaoda product development
 
-* 2023.7-2025.10: Software Engineer
-  * Alibaba Group
+* 2023.7-2025.10: Alibaba Group · Software Engineer
   * Big data migration tool and product development (lakehouse migration)
 
-* 2022.7-2022.9: Academic Cooperation Intern
-  * OceanBase, Ant Group
+* 2022.7-2022.9: OceanBase, Ant Group · Academic Cooperation Intern
   * Project: Hybrid Storage Engine for Large-scale Bus Data
   * Supervisor: Professor [Sheng Wang](http://shengwang.site/)
 
