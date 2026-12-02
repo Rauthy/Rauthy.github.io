@@ -25,7 +25,6 @@ Work experience
 
 * 2022.7-2022.9: OceanBase, Ant Group · Academic Cooperation Intern
   * Project: Hybrid Storage Engine for Large-scale Bus Data
-  * Supervisor: Professor [Sheng Wang](http://shengwang.site/)
 
 
 Skills
