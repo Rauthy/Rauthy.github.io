@@ -11,12 +11,21 @@ redirect_from:
 
 Education
 ======
-* B.S. in Software engineering, Wuhan University, 2016-2020
-* M.S. in Software engineering, Wuhan University, 2020-now
+* B.S. in Software engineering, Wuhan University, 2016.9-2020.6
+* M.S. in Software engineering, Wuhan University, 2020.9-2023.6
 <!-- * Ph.D in Version Control Theory, GitHub University, 2018 (expected) -->
 
 Work experience
 ======
+* 2025.10-2026.12: Software Engineer
+  * ByteDance
+  * Seed-LBPE-aPaaS-Data (formerly Feishu LBPE-aPaaS-Data)
+  * Miaoda product development
+
+* 2023.7-2025.10: Software Engineer
+  * Alibaba Group
+  * Big data migration tool and product development (lakehouse migration)
+
 * 2022.7-2022.9: Academic Cooperation Intern
   * OceanBase, Ant Group
   * Project: Hybrid Storage Engine for Large-scale Bus Data
@@ -28,7 +37,7 @@ Skills
 * Key-value Storage (LevelDB)
 * Programming
   * Java
-  * C++
+  * Go
 * Mathematical Analysis
 
 Publications
