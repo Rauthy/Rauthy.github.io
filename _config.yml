@@ -86,7 +86,7 @@ author:
   location         : # "https://www.google.com/maps/place/Wuhan+University/@30.5360531,114.3621332,17z/data=!3m1!4b1!4m6!3m5!1s0x342ea56c78f673d3:0x3a7b780f979236!8m2!3d30.5360485!4d114.3643219!16zL20vMDQxOXJm"
   employer         : 
   pubmed           : #"https://www.ncbi.nlm.nih.gov/pubmed/?term=john+snow"
-  googlescholar    : "http://yourfullgooglescholarurl.com"
+  googlescholar    :
   email            : "kerinchanser@gmail.com"
   researchgate     :  # example: "https://www.researchgate.net/profile/yourprofile"
   uri              :
@@ -96,7 +96,7 @@ author:
   flickr           :
   facebook         :
   foursquare       :
-  github           : "/whuwuchen"
+  github           : "Rauthy"
   google_plus      :
   keybase          :
   instagram        :
