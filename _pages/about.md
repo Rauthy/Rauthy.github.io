@@ -20,7 +20,7 @@ Background
 
 Contact Me
 ======
-If you'd like to talk about agent infrastructure, databases, or anything in between, feel free to reach out at [kerinchanser@gmail.com](mailto:kerinchanser@gmail.com) or [github](https://github.com/Rauthy).
+If you'd like to talk about agent infrastructure, databases, or anything in between, feel free to reach out at [kerinchanser@gmail.com](mailto:kerinchanser@gmail.com), [GitHub](https://github.com/Rauthy), or [Zhihu](https://www.zhihu.com/people/rauthy).
 
 
 
