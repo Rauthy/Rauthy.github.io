@@ -1,0 +1,99 @@
+---
+layout: archive
+title: "Blog"
+permalink: /blog/
+description: "Daily notes on AI agents, data infrastructure, and software engineering."
+redirect_from:
+  - /year-archive/
+  - /wordpress/blog-posts/
+body_class: blog-page
+custom_js: /assets/js/blog.js
+---
+
+<p class="blog-intro">A running log of engineering notes, product observations, and things learned while building AI systems and data infrastructure.</p>
+
+<form class="blog-filters" id="blog-filters" role="search" aria-label="Filter blog posts">
+  <div class="blog-filter blog-filter--search">
+    <label for="blog-search">Keyword</label>
+    <div class="blog-filter__control">
+      <i class="fas fa-search" aria-hidden="true"></i>
+      <input id="blog-search" name="q" type="search" placeholder="Search titles, tags, and content" autocomplete="off">
+    </div>
+  </div>
+
+  <button class="blog-filter__clear" id="blog-clear" type="button" disabled>
+    <i class="fas fa-times" aria-hidden="true"></i>
+    <span>Clear</span>
+  </button>
+
+  <div class="blog-filter blog-filter--tags" role="group" aria-labelledby="blog-tag-label">
+    <span class="blog-filter__label" id="blog-tag-label">Tag</span>
+    <div class="blog-tag-chips" id="blog-tag-filter">
+      <button class="blog-tag-chip is-active" type="button" data-tag-value="" aria-pressed="true">All</button>
+      {% capture tag_list %}{% for post in site.posts %}{% for tag in post.tags %}{{ tag }}|{% endfor %}{% endfor %}{% endcapture %}
+      {% assign blog_tags = tag_list | split: "|" | uniq | sort %}
+      {% for tag in blog_tags %}
+        {% unless tag == "" %}<button class="blog-tag-chip" type="button" data-tag-value="{{ tag | escape }}" aria-pressed="false">{{ tag }}</button>{% endunless %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="blog-filter blog-filter--dates" role="group" aria-labelledby="blog-date-label">
+    <span class="blog-filter__label" id="blog-date-label">Date</span>
+    <div class="blog-date-chips" id="blog-date-filter">
+      <button class="blog-date-chip is-active" type="button" data-date-value="" aria-pressed="true">All dates</button>
+      {% capture date_list %}{% for post in site.posts %}{{ post.date | date: "%Y-%m-%d" }}|{% endfor %}{% endcapture %}
+      {% assign post_dates = date_list | split: "|" | uniq %}
+      {% for date in post_dates %}
+        {% unless date == "" %}<button class="blog-date-chip" type="button" data-date-value="{{ date }}" aria-pressed="false">{{ date }}</button>{% endunless %}
+      {% endfor %}
+    </div>
+  </div>
+</form>
+
+<div class="blog-results-head" id="blog-results-head">
+  <p class="blog-count" id="blog-count" aria-live="polite">{{ site.posts.size }} {% if site.posts.size == 1 %}post{% else %}posts{% endif %}</p>
+</div>
+
+<ol class="blog-list" id="blog-results"{% if site.posts.size == 0 %} hidden{% endif %}>
+  {% for post in site.posts %}
+    <li class="blog-entry">
+      <time class="blog-entry__date" datetime="{{ post.date | date: '%Y-%m-%d' }}">{{ post.date | date: "%B %-d, %Y" }}</time>
+      <div class="blog-entry__body">
+        <h2 class="blog-entry__title"><a href="{{ post.url | relative_url }}">{{ post.title }}</a></h2>
+        {% if post.excerpt %}
+          <p class="blog-entry__excerpt">{{ post.excerpt | strip_html | truncate: 190 }}</p>
+        {% endif %}
+        {% if post.tags.size > 0 %}
+          <ul class="blog-entry__tags" aria-label="Post tags">
+            {% for tag in post.tags %}
+              <li><a href="?tag={{ tag | uri_escape }}" data-tag-link="{{ tag | escape }}">{{ tag }}</a></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+</ol>
+
+<div class="blog-empty" id="blog-empty"{% if site.posts.size > 0 %} hidden{% endif %}>
+  <i class="fas fa-pen-alt" aria-hidden="true"></i>
+  <p id="blog-empty-text">No posts yet.</p>
+</div>
+
+<script type="application/json" id="blog-post-index">
+[
+{% for post in site.posts %}
+  {
+    "title": {{ post.title | jsonify }},
+    "url": {{ post.url | relative_url | jsonify }},
+    "date": {{ post.date | date: "%Y-%m-%d" | jsonify }},
+    "dateLabel": {{ post.date | date: "%B %-d, %Y" | jsonify }},
+    "tags": {{ post.tags | jsonify }},
+    "categories": {{ post.categories | jsonify }},
+    "excerpt": {{ post.excerpt | strip_html | strip_newlines | strip | jsonify }},
+    "content": {{ post.content | strip_html | strip_newlines | strip | jsonify }}
+  }{% unless forloop.last %},{% endunless %}
+{% endfor %}
+]
+</script>

@@ -7,7 +7,7 @@
 
 # Site Settings
 locale                   : "en-US"
-title                    : "Chen Wu's home page"
+title                    : "Chen Wu"
 title_separator          : "-"
 name                     : &name "Chen Wu"
 description              : &description "Backend engineer working on AI agents and their data infrastructure."
@@ -76,6 +76,11 @@ analytics:
   provider               :  "google-universal" # false (default), "google", "google-universal", "custom"
   google:
     tracking_id          :
+
+# WeChat Official Account
+wechat:
+  name             : "ai前沿情报科"
+  qr_image         : "/images/wechat-ai-frontier.png"
 
 
 # Site Author

@@ -2,13 +2,22 @@
 layout: archive
 title: "Portfolio"
 permalink: /portfolio/
-author_profile: true
+body_class: portfolio-page
 ---
 
-{% include base_path %}
-
-
 {% for post in site.portfolio %}
-  {% include archive-single.html %}
+  <article class="portfolio-entry">
+    {% if post.image %}
+      <figure class="portfolio-entry__media">
+        <img src="{{ post.image | relative_url }}" alt="{{ post.image_alt | default: post.title }}" loading="lazy" decoding="async">
+      </figure>
+    {% endif %}
+    <div class="portfolio-entry__body">
+      <p class="portfolio-entry__kicker">OceanBase · Ant Group</p>
+      <h2>{{ post.title }}</h2>
+      <p>{{ post.excerpt | strip_html }}</p>
+      <div class="portfolio-entry__story">{{ post.content }}</div>
+    </div>
+  </article>
 {% endfor %}
 
