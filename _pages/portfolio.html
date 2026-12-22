@@ -1,23 +1,49 @@
 ---
 layout: archive
-title: "Portfolio"
-permalink: /portfolio/
-body_class: portfolio-page
+title: "Life Updates"
+permalink: /life/
+description: "Everyday updates, photos, and personal notes."
+redirect_from:
+  - /portfolio/
+body_class: life-page
 ---
 
-{% for post in site.portfolio %}
-  <article class="portfolio-entry">
-    {% if post.image %}
-      <figure class="portfolio-entry__media">
-        <img src="{{ post.image | relative_url }}" alt="{{ post.image_alt | default: post.title }}" loading="lazy" decoding="async">
-      </figure>
-    {% endif %}
-    <div class="portfolio-entry__body">
-      <p class="portfolio-entry__kicker">OceanBase · Ant Group</p>
-      <h2>{{ post.title }}</h2>
-      <p>{{ post.excerpt | strip_html }}</p>
-      <div class="portfolio-entry__story">{{ post.content }}</div>
+<div class="life-header">
+  <p class="life-intro">A personal record of everyday life, trips, photos, and small milestones. Work notes, systems deep dives, and paper reviews live in the <a href="{{ '/blog/' | relative_url }}">Blog</a>.</p>
+  <p class="life-count">{{ site.portfolio.size }} {% if site.portfolio.size == 1 %}update{% else %}updates{% endif %}</p>
+</div>
+
+<div class="life-list">
+  {% assign life_updates = site.portfolio | sort: "date" | reverse %}
+  {% for update in life_updates %}
+    <article class="life-entry">
+      <div class="life-entry__meta">
+        {% if update.date_label %}
+          <time class="life-entry__date">{{ update.date_label }}</time>
+        {% elsif update.date %}
+          <time class="life-entry__date" datetime="{{ update.date | date: '%Y-%m-%d' }}">{{ update.date | date: "%B %-d, %Y" }}</time>
+        {% endif %}
+        <span class="life-entry__label">{{ update.label | default: "Life update" }}</span>
+      </div>
+      <div class="life-entry__body">
+        <div class="life-entry__layout{% if update.image %} life-entry__layout--with-media{% endif %}">
+          <div class="life-entry__copy">
+            <h2 class="life-entry__title"><a href="{{ update.url | relative_url }}">{{ update.title }}</a></h2>
+            {% if update.excerpt %}<p class="life-entry__excerpt">{{ update.excerpt | strip_html }}</p>{% endif %}
+            <a class="text-action life-entry__link" href="{{ update.url | relative_url }}">Read update<i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+          </div>
+          {% if update.image %}
+            <a class="life-entry__media" href="{{ update.url | relative_url }}" aria-label="Open {{ update.title | escape }}">
+              <img src="{{ update.image | relative_url }}" alt="{{ update.image_alt | default: update.title }}" loading="lazy" decoding="async">
+            </a>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+  {% else %}
+    <div class="empty-state">
+      <p>No life updates yet.</p>
     </div>
-  </article>
-{% endfor %}
+  {% endfor %}
+</div>
 

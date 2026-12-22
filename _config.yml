@@ -135,6 +135,7 @@ exclude:
   - .bundle
   - .jekyll-assets-cache
   - .sass-cache
+  - AGENTS.md
   - CHANGELOG
   - Capfile
   - Gemfile
@@ -189,7 +190,7 @@ collections:
     permalink: /:collection/:path/
   portfolio:
     output: true
-    permalink: /:collection/:path/
+    permalink: /life/:path/
   talks:
     output: true
     permalink: /:collection/:path/

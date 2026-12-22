@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 630" role="img" aria-labelledby="spooky-granularity-title spooky-granularity-desc">
+  <title id="spooky-granularity-title">Full Merge、Partial Merge 与 Spooky 的 compaction 粒度对比</title>
+  <desc id="spooky-granularity-desc">Full Merge 整层合并，Partial Merge 按不完美重叠的文件合并，Spooky 按最大层边界对齐并一次合并一个完全重叠的文件组。</desc>
+  <defs>
+    <style>
+      text {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+        fill: #182024;
+      }
+      .title { font-size: 18px; font-weight: 700; }
+      .subtitle { font-size: 13px; fill: #657177; }
+      .level { font-family: "SFMono-Regular", Monaco, Consolas, monospace; font-size: 13px; font-weight: 700; fill: #657177; }
+      .box-text { font-size: 13px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+      .note { font-size: 12px; font-weight: 600; text-anchor: middle; }
+      .callout { font-size: 13px; font-weight: 700; fill: #b42318; }
+      .teal-callout { font-size: 13px; font-weight: 700; fill: #0f766e; }
+      .divider { stroke: #dfe5e2; stroke-width: 1; }
+    </style>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#657177"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="630" fill="#ffffff"/>
+
+  <text class="title" x="24" y="48">Full Merge：整层一起合并</text>
+  <text class="subtitle" x="24" y="73">写放大低，但最大层合并期间必须同时保留旧文件和新文件</text>
+  <rect x="650" y="28" width="108" height="30" rx="15" fill="#eef5ff" stroke="#9bbbe8"/>
+  <text class="note" x="704" y="48" fill="#28558f">写放大低</text>
+  <rect x="770" y="28" width="126" height="30" rx="15" fill="#fff3df" stroke="#e5bd72"/>
+  <text class="note" x="833" y="48" fill="#965c09">临时空间高</text>
+
+  <text class="level" x="42" y="138">L-1</text>
+  <rect x="92" y="108" width="680" height="40" rx="4" fill="#eef5ff" stroke="#88aee1"/>
+  <text class="box-text" x="432" y="128">一个完整 run</text>
+
+  <text class="level" x="42" y="184">L</text>
+  <rect x="92" y="154" width="680" height="40" rx="4" fill="#dceaff" stroke="#6f99d6"/>
+  <text class="box-text" x="432" y="174">一个完整 run</text>
+
+  <path d="M806 120 V167" fill="none" stroke="#657177" stroke-width="2" marker-end="url(#arrow-dark)"/>
+  <text class="subtitle" x="806" y="144" text-anchor="middle">整层</text>
+
+  <line class="divider" x1="24" y1="218" x2="896" y2="218"/>
+
+  <text class="title" x="24" y="254">Partial Merge：只选一个文件，与下一层重叠文件合并</text>
+  <text class="subtitle" x="24" y="279">文件边界没有对齐：为了覆盖完整范围，两端会带出并不重叠的数据</text>
+
+  <text class="level" x="42" y="334">L-1</text>
+  <rect x="92" y="312" width="160" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="172" y="332">A-D</text>
+  <rect x="264" y="312" width="160" height="40" rx="4" fill="#fff0d6" stroke="#d59a2a" stroke-width="2"/>
+  <text class="box-text" x="344" y="332">E-H · 选中</text>
+  <rect x="436" y="312" width="160" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="516" y="332">I-M</text>
+  <rect x="608" y="312" width="160" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="688" y="332">N-Z</text>
+
+  <text class="level" x="42" y="400">L</text>
+  <rect x="92" y="378" width="108" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="146" y="398">A-B</text>
+  <rect x="206" y="378" width="108" height="40" rx="4" fill="#fff0d6" stroke="#d59a2a" stroke-width="2"/>
+  <text class="box-text" x="260" y="398">C-F</text>
+  <rect x="320" y="378" width="108" height="40" rx="4" fill="#fff0d6" stroke="#d59a2a" stroke-width="2"/>
+  <text class="box-text" x="374" y="398">G-K</text>
+  <rect x="434" y="378" width="108" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="488" y="398">L-N</text>
+  <rect x="548" y="378" width="108" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="602" y="398">O-T</text>
+  <rect x="662" y="378" width="108" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="716" y="398">U-Z</text>
+
+  <path d="M344 354 V372" fill="none" stroke="#d59a2a" stroke-width="2" marker-end="url(#arrow-dark)"/>
+  <text class="callout" x="782" y="345">多带两端</text>
+  <text class="callout" x="782" y="365">非重叠数据</text>
+
+  <line class="divider" x1="24" y1="432" x2="896" y2="432"/>
+
+  <text class="title" x="24" y="468">Spooky：按 L 的文件边界切分，并按组合并</text>
+  <text class="subtitle" x="24" y="493">每组文件负责同一段 key 范围，不会带出相邻分区的数据</text>
+
+  <text class="level" x="42" y="554">L-1</text>
+  <rect x="92" y="532" width="220" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="202" y="552">A-F</text>
+  <rect x="322" y="532" width="220" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="432" y="552">G-M · 本组</text>
+  <rect x="552" y="532" width="220" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="662" y="552">N-Z</text>
+
+  <text class="level" x="42" y="618">L</text>
+  <rect x="92" y="596" width="220" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="202" y="616">A-F</text>
+  <rect x="322" y="596" width="220" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="432" y="616">G-M · 本组</text>
+  <rect x="552" y="596" width="220" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="662" y="616">N-Z</text>
+
+  <path d="M432 572 V591" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <text class="teal-callout" x="784" y="566">每次只合并</text>
+  <text class="teal-callout" x="784" y="586">一个完全重叠分组</text>
+</svg>

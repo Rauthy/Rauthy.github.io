@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 570" role="img" aria-labelledby="spooky-merge-title spooky-merge-desc">
+  <title id="spooky-merge-title">Spooky 的分区预合并流程</title>
+  <desc id="spooky-merge-desc">Spooky 在 X 以下执行全量预合并，在 X 执行分界线合并，并在大层选择目标层 z，一次只合并一个完全重叠的文件组。</desc>
+  <defs>
+    <style>
+      text {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+        fill: #182024;
+      }
+      .header { font-size: 16px; font-weight: 700; }
+      .subheader { font-size: 13px; fill: #657177; }
+      .panel-title { font-size: 15px; font-weight: 700; }
+      .level { font-family: "SFMono-Regular", Monaco, Consolas, monospace; font-size: 13px; font-weight: 700; fill: #657177; }
+      .box-text { font-size: 13px; font-weight: 600; text-anchor: middle; dominant-baseline: middle; }
+      .small { font-size: 12.5px; fill: #657177; }
+      .small-strong { font-size: 13px; font-weight: 700; }
+      .pill-text { font-size: 12.5px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; fill: #0f766e; }
+      .code { font-family: "SFMono-Regular", Monaco, Consolas, monospace; font-size: 12.5px; font-weight: 600; fill: #28534f; }
+    </style>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0f766e"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="570" fill="#ffffff"/>
+
+  <rect x="24" y="22" width="872" height="64" rx="5" fill="#f6f8f7" stroke="#dfe5e2"/>
+  <text class="header" x="44" y="50">小层预合并 → X 层分界线合并 → 大层按组预合并</text>
+  <text class="subheader" x="44" y="72">目标层 z 取满足“X..z 的累计数据能放进 C_z”的最小层；找不到时取 L</text>
+
+  <rect x="24" y="104" width="420" height="442" rx="6" fill="#ffffff" stroke="#dfe5e2"/>
+  <text class="panel-title" x="44" y="134">分区结构：X = L - 2</text>
+  <text class="small" x="44" y="154">每个长方形都是最大层边界切出的一个 key 区间</text>
+
+  <text class="level" x="42" y="202">L-3</text>
+  <rect x="112" y="178" width="300" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="262" y="198">X 以下：Full Preemptive Merge</text>
+
+  <text class="level" x="42" y="257">X</text>
+  <rect x="112" y="234" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="159" y="254">A-F</text>
+  <rect x="212" y="234" width="94" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="259" y="254">G-M</text>
+  <rect x="312" y="234" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="359" y="254">N-Z</text>
+
+  <text class="level" x="42" y="319">L-1</text>
+  <rect x="112" y="296" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="159" y="316">A-F</text>
+  <rect x="212" y="296" width="94" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="259" y="316">G-M</text>
+  <rect x="312" y="296" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="359" y="316">N-Z</text>
+
+  <text class="level" x="42" y="381">L</text>
+  <rect x="112" y="358" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="159" y="378">A-F</text>
+  <rect x="212" y="358" width="94" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="259" y="378">G-M</text>
+  <rect x="312" y="358" width="94" height="40" rx="4" fill="#f6f8f7" stroke="#b8c3be"/>
+  <text class="box-text" x="359" y="378">N-Z</text>
+
+  <path d="M259 274 V292" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <path d="M259 336 V354" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#arrow-teal)"/>
+
+  <text class="small-strong" x="112" y="430" fill="#0f766e">只处理 G-M 这一列</text>
+  <text class="small" x="112" y="452">其余分区完全不动，临时空间只来自一个文件组</text>
+  <text class="code" x="112" y="494">L 层文件上限：C_X = N_L / T^(L-X)</text>
+  <text class="small" x="112" y="516">X 越小，单组越小，但文件数与元数据同步增加</text>
+
+  <rect x="464" y="104" width="432" height="442" rx="6" fill="#ffffff" stroke="#dfe5e2"/>
+  <text class="panel-title" x="484" y="134">目标层 z 决定是否跨层 preemption</text>
+
+  <text class="small-strong" x="486" y="174">A. 中间层还能容纳 X..L-1</text>
+  <rect x="752" y="154" width="104" height="28" rx="14" fill="#e7f5f1" stroke="#8bc7bb"/>
+  <text class="pill-text" x="804" y="169">z = L - 1</text>
+
+  <rect x="526" y="202" width="128" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="590" y="222">X · G-M</text>
+  <rect x="526" y="262" width="128" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="590" y="282">L-1 · G-M</text>
+  <path d="M590 244 V258" fill="none" stroke="#0f766e" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <text class="small" x="676" y="222">先写到中间层</text>
+  <text class="small" x="676" y="244">下一次再并入最大层</text>
+
+  <line x1="484" y1="318" x2="876" y2="318" stroke="#dfe5e2"/>
+
+  <text class="small-strong" x="486" y="350">B. 中间层放不下 X..L-1</text>
+  <rect x="752" y="330" width="104" height="28" rx="14" fill="#fff3df" stroke="#e5bd72"/>
+  <text class="pill-text" x="804" y="345" fill="#965c09">z = L</text>
+
+  <rect x="590" y="386" width="128" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="654" y="406">X · G-M</text>
+  <rect x="590" y="442" width="128" height="40" rx="4" fill="#fff8ec" stroke="#d59a2a" stroke-dasharray="5 4"/>
+  <text class="box-text" x="654" y="462">L-1 · 跳过</text>
+  <rect x="590" y="498" width="128" height="40" rx="4" fill="#e7f5f1" stroke="#2f9c8d" stroke-width="2"/>
+  <text class="box-text" x="654" y="518">L · G-M</text>
+
+  <path d="M590 406 H556 V518 H586" fill="none" stroke="#b45309" stroke-width="2" marker-end="url(#arrow-amber)"/>
+  <text class="small" x="724" y="404">X 与 L-1 的数据</text>
+  <text class="small" x="724" y="426">在同一次合并中进入 L</text>
+  <text class="small" x="724" y="448">避免在 L-1 多重写一次</text>
+</svg>
