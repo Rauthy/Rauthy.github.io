@@ -12,6 +12,12 @@ custom_js: /assets/js/blog.js
 
 <p class="blog-intro">Technical notes from work, systems deep dives, and paper reviews across storage, AI infrastructure, and backend engineering. Personal updates and photos live in <a href="{{ '/life/' | relative_url }}">Life</a>.</p>
 
+<div class="blog-social" aria-label="Author on X">
+  <a href="https://x.com/{{ site.author.twitter }}" aria-label="X">
+    {% include x-logo.html %}
+  </a>
+</div>
+
 <form class="blog-filters" id="blog-filters" role="search" aria-label="Filter blog posts">
   <div class="blog-filter blog-filter--search">
     <label for="blog-search">Keyword</label>

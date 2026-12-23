@@ -581,7 +581,8 @@ p {
   margin-bottom: 24px;
 }
 
-.home-social {
+.home-social,
+.blog-social {
   display: flex;
   flex-wrap: wrap;
   gap: 20px;
@@ -599,6 +600,17 @@ p {
       color: $site-accent;
     }
   }
+}
+
+.blog-social {
+  margin: -14px 0 30px;
+}
+
+.x-logo {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
 }
 
 .home-portrait {

@@ -1,8 +1,8 @@
 ---
 permalink: /
-title: "Chen Wu"
+title: "Rauthy"
 excerpt: "Backend engineer building the data layer for AI agents."
-description: "Chen Wu is a backend engineer working on storage, retrieval, and AI agent infrastructure."
+description: "Rauthy is a backend engineer working on storage, retrieval, and AI agent infrastructure."
 redirect_from:
   - /about/
   - /about.html
@@ -13,7 +13,7 @@ body_class: home
 <section class="home-hero" aria-labelledby="home-title">
   <div class="home-hero__inner">
     <div class="home-hero__copy">
-      <p class="home-eyebrow">Chen Wu · Backend Engineer</p>
+      <p class="home-eyebrow">Rauthy · Backend Engineer</p>
       <h1 id="home-title">Building the data layer for AI agents.</h1>
       <p class="home-lead">I work on storage, indexing, and retrieval, and currently build and extend agent frameworks such as <strong>Hermes</strong> and <strong>cc-connect</strong> — the runtime, tooling, and data components that make agents useful in practice.</p>
       <div class="home-actions">
@@ -23,10 +23,11 @@ body_class: home
       <div class="home-social" aria-label="External profiles">
         <a href="https://github.com/Rauthy"><i class="fab fa-github" aria-hidden="true"></i>GitHub</a>
         <a href="https://www.zhihu.com/people/rauthy">Zhihu</a>
+        <a href="https://x.com/{{ site.author.twitter }}" aria-label="X">{% include x-logo.html %}</a>
       </div>
     </div>
     <figure class="home-portrait">
-      <img src="{{ '/images/personal_photo-portrait.jpg' | relative_url }}" alt="Portrait of Chen Wu" width="857" height="1200" decoding="async">
+      <img src="{{ '/images/personal_photo-portrait.jpg' | relative_url }}" alt="Portrait of Rauthy" width="857" height="1200" decoding="async">
     </figure>
   </div>
 </section>
