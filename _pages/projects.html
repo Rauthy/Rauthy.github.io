@@ -1,0 +1,55 @@
+---
+layout: archive
+title: "Projects"
+permalink: /projects/
+description: "Systems and tools Rauthy is building around AI agents, storage, and developer infrastructure."
+redirect_from:
+  - /project/
+body_class: projects-page
+---
+
+<p class="projects-intro">Systems and tools I am building around AI agents, storage, and developer infrastructure. New projects will be added here as they take shape.</p>
+
+{% for category in site.data.projects %}
+  <section class="project-category" aria-labelledby="project-category-{{ category.name | slugify }}">
+    <header class="project-category__header">
+      <div>
+        <p class="project-category__label">Category</p>
+        <h2 class="project-category__title" id="project-category-{{ category.name | slugify }}">{{ category.name }}</h2>
+      </div>
+      {% if category.description %}<p class="project-category__description">{{ category.description }}</p>{% endif %}
+    </header>
+
+    <div class="projects-list">
+      {% for project in category.projects %}
+        <article class="project-entry">
+          <div class="project-entry__meta">
+            {% if project.status %}<span class="project-entry__status">{{ project.status }}</span>{% endif %}
+          </div>
+          <div class="project-entry__body">
+            <h3 class="project-entry__title">{{ project.name }}</h3>
+            {% if project.summary %}<p class="project-entry__summary">{{ project.summary }}</p>{% endif %}
+            {% if project.tags.size > 0 %}
+              <ul class="project-entry__tags" aria-label="Project topics">
+                {% for tag in project.tags %}
+                  <li>{{ tag }}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+            {% if project.github %}
+              <div class="project-entry__links">
+                <a class="project-entry__link" href="{{ project.github }}" target="_blank" rel="noopener">
+                  <i class="fab fa-github" aria-hidden="true"></i>GitHub
+                </a>
+              </div>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% endfor %}
+
+<div class="projects-footer">
+  <p>More planned work will appear here as it moves from idea to implementation.</p>
+</div>

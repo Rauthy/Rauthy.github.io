@@ -1,0 +1,25 @@
+# Add or move projects by category. Project fields:
+# name, status, summary, github, tags.
+
+- name: "Agent Frameworks"
+  description: "Runtimes and execution infrastructure for building practical AI agents."
+  projects:
+    - name: "Hermes"
+      status: "In progress"
+      summary: "Open-source AI agent work spanning the runtime, memory, tools, and skills that make agents useful in practice."
+      github: "https://github.com/NousResearch/hermes-agent"
+      tags:
+        - AI agents
+        - Runtime
+        - Memory
+
+- name: "Agent Connectivity"
+  description: "Tools that connect local coding agents with the messaging platforms people already use."
+  projects:
+    - name: "cc-connect"
+      status: "In progress"
+      summary: "Bridge local AI coding agents such as Claude Code, Cursor, Gemini CLI, and Codex to Feishu/Lark, Slack, Telegram, WeChat Work, and other messaging platforms."
+      github: "https://github.com/chenhg5/cc-connect"
+      tags:
+        - Coding agents
+        - Messaging
