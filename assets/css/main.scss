@@ -337,6 +337,12 @@ p {
   border-bottom-color: $site-line-strong;
 }
 
+.page__content :not(pre) > code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .page__content .config-table thead th {
   background: $site-accent-soft;
   border-bottom-color: $site-accent-line;
