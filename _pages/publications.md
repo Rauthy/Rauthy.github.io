@@ -3,6 +3,7 @@ layout: archive
 title: "Publications"
 permalink: /publications/
 body_class: publications-page
+published: false
 ---
 
 <div class="pub-list">
