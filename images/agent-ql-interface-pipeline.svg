@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Agent QL comparison pipeline</title>
+  <desc id="desc">SQL text, SQL AST, and Operator Plan are compiled into SQL, normalized with SQLGlot, validated and executed by DuckDB, then compared across three database instances.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#42515a"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="560" fill="#ffffff"/>
+  <text x="600" y="42" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#20282d">Three model outputs, one execution backend</text>
+  <text x="600" y="70" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#65727a">The PoC joins them at normalized SQL and DuckDB validation rather than a full engine-independent IR</text>
+
+  <rect x="50" y="112" width="310" height="104" rx="10" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="205" y="148" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#24372b">SQL text</text>
+  <text x="205" y="178" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#4d6055">Model emits a DuckDB SELECT</text>
+  <text x="205" y="199" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4d6055">SQLGlot parses the string</text>
+
+  <rect x="445" y="112" width="310" height="104" rx="10" fill="#eff5f8" stroke="#4d7183" stroke-width="2"/>
+  <text x="600" y="148" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#233a47">SQL AST JSON</text>
+  <text x="600" y="178" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#49606d">Clause-oriented control condition</text>
+  <text x="600" y="199" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#49606d">SELECT / FROM / JOIN / WHERE</text>
+
+  <rect x="840" y="112" width="310" height="104" rx="10" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="995" y="148" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="700" fill="#4a3022">Operator Plan JSON</text>
+  <text x="995" y="178" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#644a3d">Relational operator tree</text>
+  <text x="995" y="199" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#644a3d">scan / filter / join / aggregate</text>
+
+  <line x1="205" y1="216" x2="205" y2="272" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="600" y1="216" x2="600" y2="272" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="995" y1="216" x2="995" y2="272" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="70" y="285" width="1060" height="84" rx="10" fill="#eef2f4" stroke="#73818a" stroke-width="2"/>
+  <text x="600" y="320" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#27343c">Render to SQL → SQLGlot normalize → DuckDB EXPLAIN</text>
+  <text x="600" y="349" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#53636d">Custom binder plus shared expression/type rules provide diagnostics before the common SQL check</text>
+
+  <line x1="600" y1="369" x2="600" y2="408" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="250" y="420" width="700" height="86" rx="10" fill="#fff8d9" stroke="#9b8426" stroke-width="2"/>
+  <text x="600" y="455" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#473f17">Same DuckDB runtime × base / edge / alt</text>
+  <text x="600" y="484" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#665d2d">All three instances must match before a task is counted as correct</text>
+
+  <text x="600" y="540" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#6d7880">Measured: validation, execution accuracy, tokens, end-to-end latency, repair attempts, full trace</text>
+</svg>
