@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">AgentIR multi-source query optimization architecture</title>
+  <desc id="desc">Agent requests pass through an AgentIR workload optimization layer, then execute on Trino directly against PostgreSQL and ClickHouse. A policy and verification path controls reuse.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#42515a"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="560" fill="#ffffff"/>
+  <text x="600" y="42" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" fill="#20282d">AgentIR sits above Trino and optimizes across Agent requests</text>
+  <text x="600" y="70" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#65727a">The experiment keeps SQL and Trino as the execution interface; optimization happens in the workload layer</text>
+
+  <rect x="38" y="118" width="238" height="122" rx="10" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="157" y="154" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#24372b">Agent requests</text>
+  <text x="157" y="184" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4d6055">independent SQL or intent</text>
+  <text x="157" y="207" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#4d6055">fixed Oracle workload in tests</text>
+
+  <rect x="334" y="102" width="320" height="154" rx="10" fill="#eef2f4" stroke="#73818a" stroke-width="2"/>
+  <text x="494" y="137" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#27343c">AgentIR workload layer</text>
+  <text x="494" y="165" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#53636d">compatibility analysis · query merge</text>
+  <text x="494" y="188" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#53636d">exact partial aggregate · shared fragments</text>
+  <text x="494" y="211" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#53636d">online window · policy and snapshot key</text>
+  <text x="494" y="234" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#53636d">fallback when rewrite is not equivalent</text>
+
+  <rect x="714" y="118" width="204" height="122" rx="10" fill="#eff5f8" stroke="#4d7183" stroke-width="2"/>
+  <text x="816" y="154" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#233a47">Trino 484</text>
+  <text x="816" y="184" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#49606d">federated planning</text>
+  <text x="816" y="207" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#49606d">Join · Exchange · Aggregate</text>
+
+  <rect x="962" y="88" width="200" height="82" rx="10" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="1062" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#4a3022">PostgreSQL 16</text>
+  <text x="1062" y="147" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#644a3d">60M orders rows</text>
+
+  <rect x="962" y="190" width="200" height="82" rx="10" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="1062" y="224" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#4a3022">ClickHouse 24.8</text>
+  <text x="1062" y="249" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#644a3d">60M events rows</text>
+
+  <line x1="276" y1="179" x2="328" y2="179" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="654" y1="179" x2="708" y2="179" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="918" y1="158" x2="956" y2="132" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="918" y1="200" x2="956" y2="228" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="150" y="338" width="900" height="82" rx="10" fill="#fff8d9" stroke="#9b8426" stroke-width="2"/>
+  <text x="600" y="372" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" fill="#473f17">Reuse gate: template_id + tenant + policy_scope + snapshot + TTL</text>
+  <text x="600" y="400" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#665d2d">A shared template is allowed only when access scope and data freshness are compatible</text>
+
+  <line x1="494" y1="256" x2="494" y2="332" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="600" y1="420" x2="600" y2="454" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="216" y="464" width="768" height="64" rx="10" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="600" y="490" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#24372b">Result verification: normalized rows and SHA-256 hash against Direct SQL</text>
+  <text x="600" y="512" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">Every compared run in E1-E7 and E9 is checked before correctness is counted</text>
+</svg>

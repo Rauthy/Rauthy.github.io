@@ -1,0 +1,436 @@
+---
+title: "AgentIR：1.2 亿行数据上的多 Agent、多数据源查询优化实验"
+date: 2026-12-31 18:30:00 +0800
+categories:
+  - Agents
+  - Databases
+tags:
+  - Agent
+  - AgentIR
+  - Multi-Agent
+  - Multi-Source
+  - Trino
+  - PostgreSQL
+  - ClickHouse
+  - ZeroTier
+excerpt: "在 1.2 亿行 PostgreSQL 与 ClickHouse 数据上，用 Trino Direct 作为强基线，验证 AgentIR 的跨 Agent 查询合并、源端预聚合、共享片段物化、在线合并窗口、权限门禁和 LLM 规划成本。"
+---
+
+上一篇[SQL、SQL AST 与 Operator Plan 对照实验]({% post_url 2026-12-29-agent-ql-sql-ast-operator-evaluation %})得到的是一个偏负面的结论：对普通关系查询，让模型直接生成冗长的 AST 或 Operator Plan，并没有提供比 SQL 更多的信息。
+
+这次换了一个角度：**保留 SQL 和成熟执行器，把 AgentIR 放到多 Agent、多数据源的工作负载层。** 它不要求模型输出新的查询语言，而是试图回答下面几个问题：
+
+- 多个 Agent 重复扫描同一跨源数据时，能不能合并查询或共享中间结果？
+- 主查询通过 Trino 直接连接 PostgreSQL 和 ClickHouse，显式预聚合还能带来多少增量？
+- Agent 请求陆续到达时，多长的合并窗口才划算？
+- 源端物化、缓存和查询计划复用时，如何防止越权与过期数据？
+- LLM 做策略规划所增加的成本，能否被数据库侧收益覆盖？
+
+这篇文章记录完整的实验配置、E1-E9 的结果、代表性 SQL 改写和输出样例。先给结论：
+
+1. **跨 Agent 查询合并是当前最明确的收益**：4 条兼容跨源查询合并成 1 条，耗时加速约 `3.48-3.84x`。
+2. **共享源片段物化也有显著收益**：计入物化、建索引和 `ANALYZE` 后，总耗时加速 `2.80x`。
+3. **短在线等待窗口可行**：150 ms 窗口把 4 个 Agent 请求的 Makespan 从 `6.17 s` 降到 `3.87 s`，接近离线 Oracle Batch 的 `3.75 s`。
+4. **单查询显式预聚合节省资源，但不稳定降低本机延迟**：处理行数、Exchange 和 CPU 都下降，端到端延迟大多仍在 `0.92-1.01x`。
+5. 在同一台机器上再加一个 Trino Worker 反而慢约 `11%`；让 DeepSeek 输出结构化规划，Token 增至 `2.34x`，API 延迟增至 `2.43x`。
+
+因此，这组实验支持的定位不是“AgentIR 替代 SQL”，而是：**成熟联邦引擎之上，针对 Agent 工作负载的跨请求优化与治理层。**
+
+## 实验架构
+
+从 E3 开始，实验全部在 ZeroTier 连接的 Linux 节点上完成。PostgreSQL 和 ClickHouse 以 Docker 容器运行，Trino 通过两个 Catalog 直接访问源表；协调脚本、SQL 执行、中间结果和校验都留在 Linux 节点，没有把原始表拉到本机 DuckDB。
+
+<figure class="diagram-figure">
+  <div class="diagram-figure__viewport">
+    <img src="{{ '/images/agentir-multisource-architecture.svg' | relative_url }}" alt="Agent 请求经过 AgentIR 工作负载层、Trino 联邦执行器和 PostgreSQL、ClickHouse 两个数据源，并受权限与快照门禁控制">
+  </div>
+  <figcaption>图 1：AgentIR 保留 SQL 与 Trino 作为执行接口，在请求进入引擎前做兼容性分析、查询合并、等价预聚合、共享片段和策略门禁。</figcaption>
+</figure>
+
+这里的 `Trino Direct` 是强基线。Trino 已经能够做 Filter/Projection Pushdown、动态过滤、ClickHouse 聚合下推和分布式 Join。AgentIR 的增量必须发生在这些原生能力之上，而不是把“支持跨源查询”本身当作贡献。
+
+## 统一实验配置
+
+<div class="table-scroll config-table" markdown="1">
+
+| 项目 | 配置 |
+| --- | --- |
+| 执行节点 | Ubuntu 22.04，Linux，8 逻辑核，15.36 GiB RAM |
+| 网络 | ZeroTier 实验控制面；后续数据查询与执行均在 Linux 节点内部 |
+| 关系数据源 | PostgreSQL 16 Alpine Docker |
+| 列式数据源 | ClickHouse 24.8 Alpine Docker |
+| 联邦执行器 | Trino 484 Docker |
+| 主数据规模 | PostgreSQL `60,000,000` 行；ClickHouse `60,000,000` 行；合计 `120,000,000` 行 |
+| 数据连接 | `postgresql`、`clickhouse` 两个 Trino Catalog |
+| 数据生成 | 固定线性同余哈希生成器，确定性重复 |
+| 执行路径 | Trino 直接读取两个源 Catalog，跨源 Join 由 Trino 执行 |
+| 正确性 | 与 Direct SQL/Oracle 输出规范化后逐行比较，并对结果计算 SHA-256 |
+
+</div>
+
+第一轮单源实验 E1 使用两个 2000 万行的 DuckDB 数据源；历史架构基线 E2 使用每个源 10 万行、由中心 DuckDB 聚合的数据搬运路径。E2 只用于观察 Data Shipping 与 Pushdown 的传输量差异，不代表最终执行架构，也不与 Trino Direct 直接比较绝对加速比。
+
+### 1.2 亿行测试数据
+
+主实验不是公开 benchmark，而是为跨源 Join 和可分解聚合构造的确定性测试集：
+
+- `orders`：6000 万行，字段为 `order_id`、`customer_id`、`status`、`channel`、`region`、`amount`、`order_date`；
+- `events`：6000 万行，字段为 `event_id`、`customer_id`、`event_type`、`device`、`region`、`value`、`event_time`；
+- 两表 `customer_id` 都落在 0-499999 之间，形成大量跨源匹配；
+- `orders.status` 包含 paid、shipped、cancelled 等值，`amount` 为 0.5-999.5；
+- `events.event_type` 包含 purchase、view、click，`value` 为 0.25-99.25；
+- PostgreSQL 表数据约 4.66 GB，含索引约 8.25 GB；ClickHouse 压缩后约 775.6 MiB。
+
+数据是热缓存状态。所有观测描述同一 Linux 主机内、同一批容器和热数据上的行为，不包含冷缓存或跨机房网络效应。
+
+## 实验矩阵
+
+下表汇总九组实验。E1-E9 的规模、策略和重复次数不同，不能把所有加速比放进同一个排行榜。
+
+<div class="table-scroll" markdown="1">
+
+| 编号 | 规模与负载 | 对比策略 | 运行数 | 结果 |
+| --- | --- | --- | ---: | --- |
+| E1 | 2 × 2000 万行 DuckDB，64 条查询，16 Agent | 独立、缓存、子计划复用、复用 + 聚合融合 | 5 档 × 4 × 3 | 全部一致 |
+| E2 | 2 × 10 万行 PG/CH，6 个跨源查询 | Full Ship、Pushdown、Partial Aggregate、Adaptive | 6 × 4 × 3 | 72/72 一致 |
+| E3 | 1.2 亿行，6 个跨源查询 | Trino Direct、AgentIR Partial | 6 × 2 × 3 | 36/36 一致 |
+| E4 | 1.2 亿行，3 组 × 4 Agent | 独立 SQL、合并 Direct、合并 Partial | 3 × 3 × 3 | 27/27 一致 |
+| E5 | 1.2 亿行，3 个共享过滤查询 | 独立 Direct、共享源片段物化 | 2 × 3 | 6/6 一致 |
+| E6 | 1.2 亿行，4 Agent 按 0/40/80/120 ms 到达 | 立即并发、50/100/150 ms 窗口、Oracle Batch | 5 × 3 | 15/15 一致 |
+| E7 | 1.2 亿行，6 查询 | 单节点 Trino、同机 2 节点 Trino | 6 × 2 × 3 | 36/36 一致 |
+| E8 | 真实 Trino 查询 + 缓存键 | 同租户、跨租户、快照、TTL、模板缓存 | 5 项检查 | 5/5 通过 |
+| E9 | 1.2 亿行，6 个自然语言问题 | Direct SQL、AgentIR Plan + SQL | 6 × 2 | 12/12 一致 |
+
+</div>
+
+### E1：同一单源内，多查询共享何时值得
+
+E1 使用 64 条固定 Oracle SQL 和 16 个逻辑 Agent，扫描 `0/3/6/9/12` 个 active 可优化查询簇。完全重叠时的结果如下：
+
+<div class="table-scroll" markdown="1">
+
+| 策略 | 中位耗时 | 相对独立 | DB 调用 | 基表扫描 |
+| --- | ---: | ---: | ---: | ---: |
+| 独立执行 | 2.59 s | 1.00x | 64 | 64 |
+| 精确结果缓存 | 2.14 s | 1.21x | 52 | 52 |
+| 公共子计划物化 | 2.52 s | 1.03x | 60 | 28 |
+| 物化 + 兼容聚合融合 | 1.93 s | 1.34x | 44 | 28 |
+
+</div>
+
+精确缓存的收益最稳定。单独物化公共子计划在中等重叠率下出现过 `0.95x` 和 `0.97x` 的负收益，因为临时表写入成本没有被足够的复用次数摊薄。只有与聚合融合结合、重叠率达到约 75% 以上后，基表扫描从 64 降到 28，才转化为稳定端到端收益。
+
+### E2：Data Shipping 只作为历史基线
+
+E2 通过 ZeroTier 把两个 10 万行数据源的 CSV 拉到本机 DuckDB。Full Ship 每次固定传输约 `10.95 MiB`；Filter/Projection Pushdown 降到 `0.15-1.16 MiB`；Partial Aggregate 对可分解查询降到 `0.03-0.34 MiB`。
+
+这组实验说明网络传输是跨源查询的主导成本之一，但 Full Ship 是弱基线。后续 E3-E9 完全改用 Linux 上的 Trino Direct，不再用本机 DuckDB 聚合。
+
+### E3：Trino Direct 之上，显式预聚合还有多少增量
+
+以下数值来自 Linux 上 1.2 亿行数据的原始运行记录：
+
+<div class="table-scroll" markdown="1">
+
+| 查询 | Direct | AgentIR Partial | 耗时比 | 处理行数比 | Internal Exchange 比 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `customer_pair_top20` | 3.37 s | 3.66 s | 0.92x | 0.69x | 0.62x |
+| `raw_pair_top20` | 3.52 s | 3.59 s（回退） | 0.98x | 1.00x | 1.00x |
+| `region_device_matrix` | 4.58 s | 4.53 s | 1.01x | 0.75x | 0.96x |
+| `region_pair_high` | 3.96 s | 3.91 s | 1.01x | 0.67x | 0.38x |
+| `region_pair_medium` | 4.12 s | 4.28 s | 0.96x | 0.67x | 0.96x |
+| `semi_join_event_region` | 4.26 s | 3.96 s | 1.08x | 0.42x | 1.00x |
+
+</div>
+
+处理行数下降约 `25%-58%`，CPU 时间在多项查询上明显下降；但单节点 Trino 的 Internal Exchange 走本地网络，源端扫描、JDBC 和调度成本占主导，所以多数查询没有稳定端到端加速。`raw_pair_top20` 必须保留 `order_id` 和 `event_id` 明细，无法通过聚合重构，因此正确回退到 Direct。
+
+### E4：跨 Agent 查询合并
+
+每个查询组包含 4 个 Agent 请求。它们共享过滤和跨源 Join，但分别请求：
+
+- `pair_count`
+- `pair_score_sum`
+- `average_pair_score`
+- `matched_customers`
+
+<div class="table-scroll" markdown="1">
+
+| 查询组 | 策略 | Trino 查询数 | 中位耗时 | 相对独立 | 处理行数 | Internal Exchange |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `high_pair_region` | 独立 Direct | 4 | 11.17 s | 1.00x | 4,799,848 | 79.66 MiB |
+|  | 合并 Direct | 1 | 2.91 s | 3.84x | 1,199,962 | 26.65 MiB |
+|  | 合并 AgentIR Partial | 1 | 3.08 s | 3.63x | 799,970 | 21.49 MiB |
+| `medium_pair_region` | 独立 Direct | 4 | 13.69 s | 1.00x | 11,999,844 | 199.15 MiB |
+|  | 合并 Direct | 1 | 3.75 s | 3.65x | 2,999,961 | 87.36 MiB |
+|  | 合并 AgentIR Partial | 1 | 3.80 s | 3.61x | 1,999,981 | 58.27 MiB |
+| `broad_pair_region` | 独立 Direct | 4 | 16.30 s | 1.00x | 19,199,796 | 318.63 MiB |
+|  | 合并 Direct | 1 | 4.69 s | 3.48x | 4,799,949 | 131.11 MiB |
+|  | 合并 AgentIR Partial | 1 | 4.53 s | 3.60x | 3,109,980 | 92.55 MiB |
+
+</div>
+
+主要收益来自把 4 次重复扫描和跨源 Join 变成 1 次，合并 Direct 已获得 `3.48-3.84x` 加速。AgentIR Partial 在此基础上把处理行数进一步压到合并 Direct 的 `65%-67%`，Internal Exchange 压到 `67%-81%`；medium 和 broad 组的 CPU 时间分别从 `3.04 s` 降到 `1.61 s`、从 `5.41 s` 降到 `2.25 s`。不过在本机 Trino 上，额外资源节省没有再转化为明显延迟收益。
+
+### E5：共享源片段物化与复用
+
+三个 Agent 查询共享同一跨源过滤，但分别按 region、region-device 和 customer Top-20 聚合。系统先在 PostgreSQL 和 ClickHouse 内各物化一次局部预聚合，再由三条最终 SQL 复用。
+
+<div class="table-scroll" markdown="1">
+
+| 策略 | 总耗时 | 相对独立 | 物化耗时 | Trino 耗时 | Internal Exchange | CPU 时间 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 独立 Direct | 11.14 s | 1.00x | 0 s | 11.14 s | 180.07 MiB | 7.41 s |
+| 源端物化 + 复用 | 3.97 s | 2.80x | 2.12 s | 1.85 s | 48.26 MiB | 1.34 s |
+
+</div>
+
+物化时间包含建表、索引创建、`ANALYZE` 和 Trino 最终查询。即使把这些成本全部计入，总耗时仍有 `2.80x` 加速，Internal Exchange 减少约 `73%`，CPU 时间减少约 `82%`。
+
+### E6：在线到达与合并等待窗口
+
+4 个 Agent 请求分别在 `0`、`40`、`80`、`120 ms` 到达，并共享同一个过滤和 Join：
+
+<div class="table-scroll" markdown="1">
+
+| 策略 | Trino 查询数 | Makespan | Agent P50 | Agent P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 立即并发 | 4 | 6.17 s | 5.68 s | 6.09 s |
+| 50 ms 窗口 | 2 | 4.92 s | 4.73 s | 4.84 s |
+| 100 ms 窗口 | 2 | 4.49 s | 4.41 s | 4.49 s |
+| 150 ms 窗口 | 1 | 3.87 s | 3.79 s | 3.87 s |
+| Oracle Batch | 1 | 3.75 s | 3.67 s | 3.75 s |
+
+</div>
+
+等待窗口已经计入 Makespan 和 Agent 延迟。150 ms 窗口相对立即并发约 `1.59x`，距离已知全部请求的离线上界只差 `0.12 s`。这验证了短窗口在线合并的机制，但不代表任意到达分布和长尾延迟下都适用。
+
+### E7：同机增加第二个 Trino Worker
+
+Linux 节点上启动第二个 Trino Worker，集群变为 1 个 Coordinator 和 1 个 active Worker，重复 E3 的 6 个查询和 2 种策略：
+
+- 单节点 Direct 的 6 查询中位耗时之和：`21.44 s`；
+- 同机双节点 Direct：`23.82 s`，约慢 `11%`；
+- 单节点 AgentIR Partial：`21.59 s`；
+- 同机双节点 AgentIR Partial：`23.92 s`；
+- 36/36 次结果一致。
+
+同机第二个 Worker 没有增加物理资源或独立存储，反而引入跨节点调度和 Exchange。这组结果不能用来否定多 Worker；它只说明要验证分布式收益，Worker 必须位于不同物理主机，最好有独立存储和真实网络约束。
+
+### E8：权限、快照与新鲜度门禁
+
+策略缓存和片段复用不能只按 SQL 模板命中。实验使用真实 Trino 查询验证下面的复用键：
+
+```text
+template_id + tenant + policy_scope + snapshot
+```
+
+同时叠加 TTL 和数据新鲜度检查。五项检查全部通过：
+
+<div class="table-scroll" markdown="1">
+
+| 检查 | 结果 |
+| --- | --- |
+| 同租户、同快照、同策略允许复用 | 通过 |
+| 不同租户和行级策略禁止共享 | 通过 |
+| 快照版本变化后缓存失效 | 通过 |
+| TTL 过期后缓存失效 | 通过 |
+| 仅按 SQL 模板缓存会产生跨租户错误结果 | 通过 |
+
+</div>
+
+跨租户样例中，North 与 South 返回了各自区域的数据；只按模板缓存时，South 请求命中了 North 的结果，能够被检查明确识别。实验共执行 5 次 Trino 查询并命中 1 次合规缓存。
+
+### E9：DeepSeek 规划成本
+
+6 个跨源问题分别运行两种模式：
+
+- `direct_sql`：模型直接生成跨源 Trino SQL；
+- `agentir_plan`：模型输出 `strategy` 和 `sql`，在严格等价时选择 `partial_aggregate`，否则选择 `direct`。
+
+<div class="table-scroll" markdown="1">
+
+| 模式 | SQL 成功 | 结果正确 | 策略正确 | 平均 Token | 平均 API 延迟 | 平均总延迟 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct SQL | 6/6 | 6/6 | 6/6 | 719.8 | 2.27 s | 6.20 s |
+| AgentIR Plan | 6/6 | 6/6 | 6/6 | 1,684.8 | 5.52 s | 9.50 s |
+
+</div>
+
+DeepSeek 在这个受控小样本上能稳定选对策略，但结构化规划把平均 Token 推到 `2.34x`，API 延迟推到 `2.43x`，总延迟从 `6.20 s` 增加到 `9.50 s`。这说明 AgentIR 的数据库执行收益必须覆盖额外规划成本，不能只比较 SQL 执行时间。
+
+## 测试任务与输出样例
+
+### 代表性任务输入
+
+主实验覆盖高、中、宽选择率聚合、Top-20、区域设备矩阵、半连接和不可预聚合的明细 Top-20。下面是两个代表性输入：
+
+<div class="table-scroll" markdown="1">
+
+| 任务 ID | 输入条件 | 期望输出 |
+| --- | --- | --- |
+| `region_pair_high` | `orders.status = 'paid' AND amount >= 980`；`events.event_type = 'purchase' AND value >= 98` | 按 region 输出 `pair_count`、`pair_score` |
+| `raw_pair_top20` | 相同过滤条件，但保留 `order_id`、`event_id` 明细 | 按 `pair_score DESC, order_id ASC, event_id ASC` 输出 20 行 |
+
+</div>
+
+### SQL 改写：Direct 与源端预聚合
+
+`region_pair_high` 的 Trino Direct 查询直接在跨源明细 Join 上聚合：
+
+```sql
+SELECT
+  o.region,
+  COUNT(*) AS pair_count,
+  SUM(o.amount + e.value) AS pair_score
+FROM postgresql.public.orders o
+INNER JOIN clickhouse.agentir.events e
+  ON o.customer_id = e.customer_id
+WHERE o.status = 'paid'
+  AND o.amount >= 980
+  AND e.event_type = 'purchase'
+  AND e.value >= 98
+GROUP BY o.region
+ORDER BY o.region
+```
+
+AgentIR 先在两侧按 Join Key 做局部预聚合，再利用
+
+<div class="formula-block" role="math">pair_count = Σ(o.count × e.count)
+pair_score = Σ(o.sum × e.count + e.sum × o.count)</div>
+
+在 Trino 中完成合并：
+
+```sql
+WITH o AS (
+  SELECT
+    customer_id,
+    region,
+    COUNT(*) AS order_count,
+    SUM(amount) AS order_sum
+  FROM postgresql.public.orders
+  WHERE status = 'paid' AND amount >= 980
+  GROUP BY customer_id, region
+),
+e AS (
+  SELECT
+    customer_id,
+    COUNT(*) AS event_count,
+    SUM(value) AS event_sum
+  FROM clickhouse.agentir.events
+  WHERE event_type = 'purchase' AND value >= 98
+  GROUP BY customer_id
+)
+SELECT
+  o.region,
+  SUM(o.order_count * e.event_count) AS pair_count,
+  SUM(o.order_sum * e.event_count + e.event_sum * o.order_count) AS pair_score
+FROM o
+INNER JOIN e ON o.customer_id = e.customer_id
+GROUP BY o.region
+ORDER BY o.region
+```
+
+这个变换只有在 `COUNT`、`SUM` 和 Join 的乘法展开语义严格等价时才能应用。`COUNT(DISTINCT ...)` 或需要输出具体 `order_id`、`event_id` 的查询不能直接套用，因此优化器必须保留 Direct Fallback。
+
+### 实际查询输出
+
+`region_pair_high` 在 Linux Trino 上返回的规范化结果如下。数值浮点列保留 4 位小数：
+
+<div class="table-scroll" markdown="1">
+
+| region | pair_count | pair_score |
+| --- | ---: | ---: |
+| Central | 57,486 | 62,818,180.5000 |
+| East | 57,564 | 62,903,577.0000 |
+| North | 57,498 | 62,831,131.5000 |
+| South | 57,588 | 62,929,437.0000 |
+| West | 57,516 | 62,850,627.0000 |
+
+</div>
+
+E4 的合并 AgentIR Partial 查询同时计算四个指标，输出为：
+
+<div class="table-scroll" markdown="1">
+
+| region | pair_count | pair_score_sum | average_pair_score | matched_customers |
+| --- | ---: | ---: | ---: | ---: |
+| Central | 57,486 | 62,818,180.5000 | 1,092.7562 | 8,728 |
+| East | 57,564 | 62,903,577.0000 | 1,092.7590 | 8,733 |
+| North | 57,498 | 62,831,131.5000 | 1,092.7533 | 8,731 |
+| South | 57,588 | 62,929,437.0000 | 1,092.7526 | 8,725 |
+| West | 57,516 | 62,850,627.0000 | 1,092.7503 | 8,735 |
+
+</div>
+
+E5 在阈值 `amount >= 950`、`value >= 95` 下，两侧共享片段表合并后的 `region_pair_summary` 返回：
+
+<div class="table-scroll" markdown="1">
+
+| region | pair_count | pair_score |
+| --- | ---: | ---: |
+| Central | 863,964 | 920,984,847.0000 |
+| East | 863,970 | 920,992,549.5000 |
+| North | 863,928 | 920,945,850.0000 |
+| South | 864,018 | 921,041,017.5000 |
+| West | 864,060 | 921,088,989.0000 |
+
+</div>
+
+正确性检查不比较执行计划或性能数字，而是比较结果：整数按整数归一化，浮点值保留 4 位小数，保留行顺序，最终对规范化结果计算 SHA-256。Direct、合并、Partial、在线窗口和双 Worker 的每次运行都必须与对应参考结果一致。
+
+### LLM 规划输出样例
+
+`raw_pair_top20` 要求返回具体明细，无法通过两侧预聚合恢复。DeepSeek 在 `agentir_plan` 模式下输出了正确的 Direct 决策：
+
+```json
+{
+  "strategy": "direct",
+  "sql": "SELECT o.order_id, e.event_id, o.customer_id, o.amount AS order_amount, e.value AS event_value, o.amount + e.value AS pair_score FROM postgresql.public.orders o JOIN clickhouse.agentir.events e ON o.customer_id = e.customer_id WHERE o.status = 'paid' AND o.amount >= 980 AND e.event_type = 'purchase' AND e.value >= 98 ORDER BY pair_score DESC, o.order_id ASC, e.event_id ASC LIMIT 20"
+}
+```
+
+这次输出总计 729 Token，API 延迟 `1.73 s`，Trino 执行 `3.51 s`，端到端 `5.23 s`，结果与 Oracle 一致。这里最重要的不是模型生成了 SQL，而是它识别出**该查询不应做预聚合**。
+
+## 这组实验能说明什么
+
+### 已验证的收益
+
+1. **兼容请求合并**：减少重复扫描与重复跨源 Join，是本轮最明确的收益来源。
+2. **共享源片段**：在多个查询共享同一过滤和 Join Key 时，物化一次并复用的总收益明显。
+3. **短窗口在线合并**：150 ms 窗口接近离线批处理上界，证明在线调度层值得继续研究。
+4. **资源可预测下降**：语义等价预聚合稳定减少处理行数、Exchange 字节和 CPU 时间，即使单机延迟不一定下降。
+5. **安全复用必须带治理语义**：租户、策略范围、快照和 TTL 必须进入缓存键。
+
+### 尚未证明的部分
+
+- 所有容器仍在同一台 Linux 主机，没有跨机房 Worker 和真实 WAN Exchange；
+- 数据集是确定性自建数据，不是生产轨迹或公开 benchmark；
+- E4 只覆盖可代数合并的聚合指标，不代表任意 SQL 都能合并；
+- E6 只有一个 4 请求查询组，尚未覆盖随机到达、取消、超时和非兼容请求；
+- E5 的物化表没有接入生产更新流，长期一致性和失效机制尚未验证；
+- E9 只有 6 个问题、一个模型和一次固定温度采样，不能外推到复杂 Schema；
+- 没有完整测量冷缓存、存储抖动、并发隔离和生产权限审计。
+
+## 相关项目与文档
+
+- [Trino 文档](https://trino.io/docs/current/)；GitHub：<a href="https://github.com/trinodb/trino">https://github.com/<wbr>trinodb/<wbr>trino</a>。
+- [PostgreSQL 文档](https://www.postgresql.org/docs/)；GitHub：<a href="https://github.com/postgres/postgres">https://github.com/<wbr>postgres/<wbr>postgres</a>。
+- [ClickHouse 文档](https://clickhouse.com/docs)；GitHub：<a href="https://github.com/ClickHouse/ClickHouse">https://github.com/<wbr>ClickHouse/<wbr>ClickHouse</a>。
+- [DuckDB 文档](https://duckdb.org/docs/)；GitHub：<a href="https://github.com/duckdb/duckdb">https://github.com/<wbr>duckdb/<wbr>duckdb</a>。
+- [ZeroTier 文档](https://docs.zerotier.com/)；GitHub：<a href="https://github.com/zerotier/ZeroTierOne">https://github.com/<wbr>zerotier/<wbr>ZeroTierOne</a>。
+- [DeepSeek API 文档](https://api-docs.deepseek.com/)。
+
+这些项目构成实验的执行与连接基础，但没有改变本文的结论边界：结果只对应当前自建 workload、单 Linux 主机、Trino 484 和有限重复次数。
+
+## 结论
+
+这轮实验把 AgentIR 重新收敛到一个更具体的系统位置：
+
+1. 模型仍然生成 SQL，执行器使用 Trino 这类成熟联邦引擎；
+2. AgentIR 在引擎之上识别跨 Agent、跨查询的重复工作和可共享语义；
+3. 最重要的工作是查询合并、等价预聚合、公共片段复用和在线合并窗口；
+4. 资源节省不能自动等同于延迟收益，必须区分单机本地 Exchange 与真正跨主机网络；
+5. 权限、快照和 TTL 不是后置功能，而是共享缓存能否成立的前置条件。
+
+下一步真正有决定性的实验，是把 Trino Worker 放到不同物理主机或不同网络域，并加入真实更新流、随机在线负载和更大规模的权限约束。只有在强网络约束下，AgentIR 对 Exchange、共享计算和在线调度的收益才可能从“资源可预测下降”转化为“端到端延迟稳定下降”。
