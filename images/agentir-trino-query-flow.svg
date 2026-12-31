@@ -11,8 +11,8 @@
   <text x="600" y="66" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#65727a">The coordinator creates connector work and Trino fragments; source databases execute only the parts their connectors push down</text>
 
   <rect x="30" y="90" width="270" height="108" rx="10" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
-  <text x="165" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#24372b">Experiment / Agent client</text>
-  <text x="165" y="149" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">one SQL or merged workload SQL</text>
+  <text x="165" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#24372b">AgentIR / experiment client</text>
+  <text x="165" y="149" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">merge / rewrite / batch SQL</text>
   <text x="165" y="170" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">TrinoClient HTTP session</text>
   <text x="165" y="189" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">normalize result + SHA-256</text>
 

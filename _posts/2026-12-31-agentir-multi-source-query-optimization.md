@@ -87,8 +87,87 @@ E3-E9 中，AgentIR 不直接连接 PostgreSQL 或 ClickHouse。它只生成、�
   <div class="diagram-figure__viewport">
     <img src="{{ '/images/agentir-trino-query-flow.svg' | relative_url }}" alt="SQL 经 Trino Coordinator 规划后，通过 PostgreSQL 和 ClickHouse Connector 读取源端结果，并在 Trino Fragment 中完成 Exchange、Join 和聚合的详细流程">
   </div>
-  <figcaption>图 2：Trino Direct 与 AgentIR Partial 的完整执行路径。两条路径最终都返回相同的 5 行结果；区别在于经过跨源 Join 的数据形态和数量。E5 的显式源表物化与 E7 的同机第二 Worker 是额外处理，在图底部单独标注。</figcaption>
+  <figcaption>图 2：AgentIR 先决定直送、合并或 Partial SQL，再交由 Trino 规划执行。Trino Direct 与 AgentIR Partial 最终都返回相同的 5 行结果；区别在于经过跨源 Join 的数据形态和数量。E5 的显式源表物化与 E7 的同机第二 Worker 是额外处理，在图底部单独标注。</figcaption>
 </figure>
+
+### 优化职责边界
+
+这套系统有两层优化器，但它们看到的范围不同：
+
+```text
+多个 Agent 在不同时间提交的请求
+                ↓
+AgentIR：工作负载级语义优化
+  识别重复工作 → 合并 / 改写 / 等待批处理 / 缓存 / 源端物化
+                ↓
+语义等价的 SQL 集合，或准备好的源端聚合表
+                ↓
+Trino：单查询级物理优化与执行
+  绑定 → 代价规划 → Connector 下推 → Exchange / Join / 聚合 → 调度
+```
+
+AgentIR 相当于先做了一部分“优化”，但它优化的主要不是 Trino 内部的物理执行计划，而是**Trino 收到 SQL 之前的问题形态**。它改变的是提交几条 SQL、SQL 是否在 Join 前聚合、请求何时执行、哪些结果可以复用，以及是否需要提前物化数据。Trino 收到 SQL 后，仍会独立完成自己的语法分析、代价选择、Connector 下推和分布式执行。
+
+<div class="table-scroll" markdown="1">
+
+| 环节 | AgentIR 在实验中负责 | Trino 在实验中负责 |
+| --- | --- | --- |
+| 请求视野 | 同时看到多个 Agent、多个查询和到达时间；识别重复 SQL、公共过滤、公共 Join 和兼容指标 | 只看到当前提交的一条 SQL，不知道其他 Agent 是否查询了相同数据 |
+| 语义改写 | 把 4 条兼容 SQL 合并成 1 条；把 `COUNT/SUM` 重构为 Join 前局部聚合；不能证明等价时回退 Direct | 对收到的 SQL 做语法解析、表列绑定、逻辑改写和代价规划；不会主动跨两个独立请求合并 |
+| 请求调度 | E6 中维护等待窗口，把窗口内请求合并成批；决定先执行哪组 SQL | 在同一查询内部划分 Fragment、Stage、Task 和 Split，并把它们调度到 active 节点 |
+| 数据准备 | E5 中协调 PostgreSQL/ClickHouse 创建共享聚合表，再把物化成本纳入总耗时 | 通过 Catalog 读取准备好的物化表，并完成最终跨源 Join 和结果输出 |
+| 源端下推 | 用显式 CTE 或 SQL 结构把可分解聚合放到跨源 Join 之前，影响 Trino 的搜索空间 | 判断 Connector 支持哪些 Pushdown，生成真正发往源端的条件、列裁剪和可下推聚合 |
+| Join 与 Exchange | 改变进入 Join 前的数据形态和数量，例如把明细配对压缩为 `count/sum` | 选择并执行 Hash Exchange、动态过滤、分区 Join、partial/final aggregate、排序和 Limit |
+| 缓存与治理 | 按租户、策略范围、快照和 TTL 管理跨请求复用；决定查询是否真的需要重新提交 Trino | 执行未命中的 SQL；本实验的 Trino 基线不承担跨 Agent 的租户级策略缓存 |
+| 结果校验 | 客户端规范化结果、与 Oracle/Direct 比较并计算哈希，决定实验运行是否计为正确 | 返回结果页和统计信息，不负责判断某个 Agent 改写是否与另一个 Agent 的结果等价 |
+
+</div>
+
+### AgentIR 具体做了哪些工作
+
+在本次实验中，AgentIR 是一个**受控工作负载优化原型**，已经实现的工作包括：
+
+1. **识别重复工作**：E1 按规范化 SQL 找精确重复，按过滤条件找公共子计划，按分组和指标找可融合查询；E4 找共享同一跨源过滤、Join 和 region 分组的 4 个兼容指标。
+2. **合并跨 Agent 查询**：把 `pair_count`、`pair_score_sum`、`average_pair_score` 和 `matched_customers` 合成一条 SQL，使 Trino 只扫描一次、Join 一次。
+3. **改写 Join 前聚合**：判断 `COUNT`、`SUM` 与 Join 的乘法展开是否等价，生成按 `customer_id` 聚合的 CTE SQL；如果查询必须保留 `order_id`、`event_id` 等明细，则回退 Direct。
+4. **在线批处理**：E6 从第一条请求到达开始计时，在 50/100/150 ms 窗口内收集兼容查询，再拼成一条合并 SQL 交给 Trino。
+5. **共享片段物化**：E5 协调两个源数据库各物化一次局部聚合表，让三条最终查询复用，并把建表、索引和 `ANALYZE` 全部计入成本。
+6. **策略缓存和授权门禁**：E8 以 `template_id + tenant + policy_scope + snapshot` 和 TTL 判断能否复用，避免只按模板命中导致跨租户或旧快照返回。
+7. **LLM 规划**：E9 让 DeepSeek 在 `direct` 与 `partial_aggregate` 之间做选择，并生成对应 SQL；模型不直接执行数据，最终仍由实验客户端提交 Trino。
+
+这些工作都属于**跨请求或跨阶段的决策**。当一个请求单独到达时，Trino 看不到这些额外信息。
+
+### Trino 具体做了哪些优化
+
+Trino 是一个完整的联邦查询引擎。即使 AgentIR 只提交一条普通 SQL，Trino 仍会完成：
+
+1. **解析、绑定与类型检查**：解析 SQL，通过两个 Catalog 和 Connector 元数据解析表、列、类型、函数和分区。
+2. **逻辑与代价优化**：重排过滤条件、传播谓词、消除无用列和表达式；在 Connector 提供统计信息时，使用代价模型选择 Join 顺序、分区 Join 或 Broadcast Join 等分布方式。
+3. **通用 Pushdown 框架**：根据 Connector 能力把可执行的表达式、过滤、投影以及特定聚合下推。能力因 Connector 而异，不能假设所有数据库都支持相同下推。
+4. **Connector 特定下推**：本次分布式中，PostgreSQL Connector 把过滤、列裁剪和动态过滤放到扫描侧；ClickHouse Connector 还能把 `GROUP BY customer_id` 聚合写成 ClickHouse 原生查询。
+5. **Exchange 与 Join**：把计划拆成 Fragment，使用 Hash、Round-robin 等重分区方式，在节点间 Exchange；执行分区 Join、动态过滤和部分聚合。
+6. **聚合、排序与 Limit**：把全局聚合拆成 Partial 和 Final 两阶段，先在本地减少数据再重分区；处理局部排序、最终合并和 Top-K 截断。
+7. **分布式调度与资源控制**：创建 Stage、Task、Split，根据 active 节点调度任务，管理查询内存、并行度、Exchange 和结果页传输。
+
+本次 `region_pair_high` 的 `EXPLAIN` 中可以看到：
+
+- Direct 路径由 Trino 完成 `hash exchange by customer_id`、`partitioned InnerJoin`、按 region 的 partial/final aggregate 和最终排序。
+- PostgreSQL 只执行带 `status`、`amount` 条件的过滤和列裁剪；动态过滤回到 PostgreSQL 扫描侧。
+- AgentIR Partial 路径中，Trino 在 PostgreSQL SOURCE Fragment 中执行部分聚合，同时把 ClickHouse 聚合下推成 `TableScan[clickhouse:Query[... GROUP BY customer_id]]`。
+
+### 两层优化的边界
+
+还有一个关键细节：**AgentIR 生成 SQL 后，Trino 仍然会重新优化这条 SQL。** CTE 不是不可绕过的物理计划；Trino 可以在语义允许时内联、重排或进一步下推。因此 AgentIR 影响的是 Trino 的输入结构和候选计划空间，最终采用什么 Join 算法、是否分区、在哪里聚合，仍由 Trino 决定。
+
+反过来，当前 AgentIR 原型也**没有**完成通用引擎级优化器的职责：
+
+- 没有实现任意 SQL 到任意 SQL 的自动等价证明；
+- E3/E4 的合并与 Partial 规则围绕受控 Workload 预先定义；
+- E9 只是让模型选择策略并生成 SQL，模型不是形式化证明器；
+- 不负责选择 Hash/Broadcast Join、Exchange Shuffle 或 Trino Split 调度；
+- 不替代 Connector 的协议、类型系统和 Pushdown 实现。
+
+所以实验中的两层分工可以概括为：**AgentIR 决定“给 Trino 什么问题”，Trino 决定“如何高效执行这个问题”。** E4 的主要收益来自 AgentIR 给 Trino 一个原本看不到的全局查询；E3 的单查询 Partial 收益较小，则是因为单个问题本来就在 Trino 的强优化范围内。
 
 ### 1. 客户端提交 SQL
 
