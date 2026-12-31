@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="960" viewBox="0 0 1200 960" role="img" aria-labelledby="title desc">
+  <title id="title">AgentIR query execution flow through Trino to PostgreSQL and ClickHouse</title>
+  <desc id="desc">A query enters Trino through the REST API, is planned into distributed fragments, and is executed through PostgreSQL and ClickHouse connectors. Direct SQL joins filtered rows; AgentIR Partial moves aggregation before the cross-source join.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#42515a"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="960" fill="#ffffff"/>
+  <text x="600" y="38" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#20282d">How SQL reaches PostgreSQL and ClickHouse through Trino</text>
+  <text x="600" y="66" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#65727a">The coordinator creates connector work and Trino fragments; source databases execute only the parts their connectors push down</text>
+
+  <rect x="30" y="90" width="270" height="108" rx="10" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="165" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#24372b">Experiment / Agent client</text>
+  <text x="165" y="149" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">one SQL or merged workload SQL</text>
+  <text x="165" y="170" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">TrinoClient HTTP session</text>
+  <text x="165" y="189" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#4d6055">normalize result + SHA-256</text>
+
+  <line x1="302" y1="144" x2="346" y2="144" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="324" y="128" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#42515a">POST /v1</text>
+  <text x="324" y="166" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#53636d">nextUri poll</text>
+
+  <rect x="350" y="90" width="330" height="108" rx="10" fill="#eff5f8" stroke="#4d7183" stroke-width="2"/>
+  <text x="515" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#233a47">Trino 484 Coordinator</text>
+  <text x="515" y="149" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#49606d">parse · analyze · optimize · plan</text>
+  <text x="515" y="170" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#49606d">create Stages, Tasks, Splits</text>
+  <text x="515" y="189" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#49606d">schedule SOURCE and HASH fragments</text>
+
+  <line x1="682" y1="144" x2="726" y2="144" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="704" y="128" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" fill="#42515a">catalog</text>
+  <text x="704" y="166" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#53636d">binding</text>
+
+  <rect x="730" y="90" width="440" height="108" rx="10" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="950" y="122" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" fill="#4a3022">Catalog connectors and source databases</text>
+  <text x="950" y="149" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#644a3d">postgresql: JDBC 5432 · clickhouse: JDBC / HTTP 8123</text>
+  <text x="950" y="170" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#644a3d">connector receives constraints, required columns, and source splits</text>
+  <text x="950" y="189" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#644a3d">result rows return through JDBC result sets, not CSV files</text>
+
+  <rect x="24" y="228" width="1152" height="300" rx="12" fill="#f8faf9" stroke="#d3ddd8" stroke-width="2"/>
+  <rect x="42" y="242" width="520" height="30" rx="15" fill="#e3ece7"/>
+  <text x="302" y="263" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#294335">A · Trino Direct baseline · E3 / E4 / E6 / E7 / E9</text>
+
+  <rect x="46" y="294" width="318" height="70" rx="9" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="205" y="320" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#4a3022">PostgreSQL 16</text>
+  <text x="205" y="341" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">JDBC scan pushes status/amount filter and columns</text>
+  <text x="205" y="357" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">returns customer_id, region, amount</text>
+
+  <rect x="46" y="382" width="318" height="70" rx="9" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="205" y="408" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#4a3022">ClickHouse 24.8</text>
+  <text x="205" y="429" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">connector scan pushes event_type/value filter</text>
+  <text x="205" y="445" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">returns customer_id, value</text>
+
+  <line x1="366" y1="329" x2="418" y2="329" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="366" y1="417" x2="418" y2="417" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="424" y="294" width="332" height="158" rx="9" fill="#eff5f8" stroke="#4d7183" stroke-width="2"/>
+  <text x="590" y="321" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#233a47">Trino SOURCE → HASH fragments</text>
+  <text x="590" y="347" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">filtered rows enter Trino tasks</text>
+  <text x="590" y="368" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">exchange hash-partitioned by customer_id</text>
+  <text x="590" y="389" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">dynamic filter propagates back to PG scan</text>
+  <text x="590" y="410" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">partitioned InnerJoin on customer_id</text>
+  <text x="590" y="431" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">partial aggregate by region inside Trino</text>
+
+  <line x1="758" y1="373" x2="804" y2="373" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="808" y="294" width="350" height="158" rx="9" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="983" y="321" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#24372b">Final stages and result</text>
+  <text x="983" y="347" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">hash exchange by region</text>
+  <text x="983" y="368" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">final aggregate and partial sort</text>
+  <text x="983" y="389" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">SINGLE fragment emits final page</text>
+  <text x="983" y="410" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">5 rows return through coordinator REST</text>
+  <text x="983" y="431" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">client compares normalized result hash</text>
+
+  <text x="600" y="492" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#62737b">Measured: processedRows, internalNetworkInputBytes, cpuTimeMillis, peakMemoryBytes, and client-observed wall time</text>
+
+  <rect x="24" y="546" width="1152" height="300" rx="12" fill="#f8faf9" stroke="#d3ddd8" stroke-width="2"/>
+  <rect x="42" y="560" width="390" height="30" rx="15" fill="#e3ece7"/>
+  <text x="237" y="581" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#294335">B · AgentIR Partial · E3 / E4 / E9 partial cases</text>
+
+  <rect x="46" y="612" width="318" height="92" rx="9" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="205" y="638" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#4a3022">PostgreSQL 16 · filtered rows</text>
+  <text x="205" y="659" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">JDBC scan pushes WHERE and needed columns</text>
+  <text x="205" y="678" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">aggregate runs in Trino SOURCE fragment</text>
+  <text x="205" y="695" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#7d5c4b">saved EXPLAIN: Aggregate above ScanFilter</text>
+
+  <rect x="46" y="716" width="318" height="92" rx="9" fill="#fbf3ed" stroke="#98694d" stroke-width="2"/>
+  <text x="205" y="742" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#4a3022">ClickHouse 24.8 · pushed aggregate</text>
+  <text x="205" y="763" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#644a3d">connector executes GROUP BY in ClickHouse</text>
+  <text x="205" y="782" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#644a3d">SELECT customer_id, count(*), sum(value) ...</text>
+  <text x="205" y="799" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#7d5c4b">saved EXPLAIN: TableScan[clickhouse:Query[...]]</text>
+
+  <line x1="366" y1="658" x2="418" y2="658" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="366" y1="762" x2="418" y2="762" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="424" y="612" width="332" height="196" rx="9" fill="#eff5f8" stroke="#4d7183" stroke-width="2"/>
+  <text x="590" y="639" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#233a47">Trino SOURCE → HASH fragments</text>
+  <text x="590" y="665" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">compact count/sum streams enter Trino</text>
+  <text x="590" y="686" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">exchange hash-partitioned by customer_id</text>
+  <text x="590" y="707" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">InnerJoin combines one row per customer</text>
+  <text x="590" y="728" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">pair_count = order_count × event_count</text>
+  <text x="590" y="749" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">pair_score = order_sum × event_count</text>
+  <text x="590" y="770" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">+ event_sum × order_count</text>
+  <text x="590" y="791" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#49606d">then partial aggregate by region</text>
+
+  <line x1="758" y1="710" x2="804" y2="710" stroke="#42515a" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <rect x="808" y="612" width="350" height="196" rx="9" fill="#f4f7f3" stroke="#55705d" stroke-width="2"/>
+  <text x="983" y="639" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" fill="#24372b">Same semantic result</text>
+  <text x="983" y="665" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">final aggregate by region</text>
+  <text x="983" y="686" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">ORDER BY region</text>
+  <text x="983" y="707" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">5 normalized rows return</text>
+  <text x="983" y="728" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">verified against Direct SQL</text>
+  <text x="983" y="749" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">fewer rows enter the cross-source Join</text>
+  <text x="983" y="770" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">less Exchange and CPU time</text>
+  <text x="983" y="791" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#4d6055">single-host wall time often unchanged</text>
+
+  <rect x="24" y="862" width="1152" height="76" rx="10" fill="#fff8d9" stroke="#9b8426" stroke-width="2"/>
+  <text x="600" y="887" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" fill="#473f17">Scope notes</text>
+  <text x="600" y="908" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#665d2d">ZeroTier orchestrates the Linux experiment; the client, Trino, PostgreSQL, and ClickHouse run on the same Linux host.</text>
+  <text x="600" y="927" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="#665d2d">E5 exception: PG/CH materialize shared tables directly; final queries use Trino. E7 adds a second Trino process on the same host.</text>
+</svg>

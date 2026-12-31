@@ -13,7 +13,7 @@ tags:
   - PostgreSQL
   - ClickHouse
   - ZeroTier
-excerpt: "在 1.2 亿行 PostgreSQL 与 ClickHouse 数据上，用 Trino Direct 作为强基线，验证 AgentIR 的跨 Agent 查询合并、源端预聚合、共享片段物化、在线合并窗口、权限门禁和 LLM 规划成本。"
+excerpt: "在 1.2 亿行 PostgreSQL 与 ClickHouse 数据上，用 Trino Direct 作为强基线，验证 AgentIR 的跨 Agent 查询合并、跨源 Join 前预聚合、共享片段物化、在线合并窗口、权限门禁和 LLM 规划成本。"
 ---
 
 上一篇[SQL、SQL AST 与 Operator Plan 对照实验]({% post_url 2026-12-29-agent-ql-sql-ast-operator-evaluation %})得到的是一个偏负面的结论：对普通关系查询，让模型直接生成冗长的 AST 或 Operator Plan，并没有提供比 SQL 更多的信息。
@@ -48,6 +48,175 @@ excerpt: "在 1.2 亿行 PostgreSQL 与 ClickHouse 数据上，用 Trino Direct 
 </figure>
 
 这里的 `Trino Direct` 是强基线。Trino 已经能够做 Filter/Projection Pushdown、动态过滤、ClickHouse 聚合下推和分布式 Join。AgentIR 的增量必须发生在这些原生能力之上，而不是把“支持跨源查询”本身当作贡献。
+
+## 基线方法与对照设计
+
+“自动化系统比一个手工接口快”没有太大意义。这组实验为每个问题单独选择基线，并尽量只改变一个因素。E1、E2 使用的是 DuckDB，E3-E9 使用 Trino；它们不能放在同一张绝对性能排行榜里，只能分别回答各自的设计问题。
+
+<div class="table-scroll" markdown="1">
+
+| 实验 | 基线方法 | 对照方法 | 这组对比回答什么 |
+| --- | --- | --- | --- |
+| E1 | `independent`：16 个逻辑 Agent 的 64 条 SQL 按原顺序逐条执行，每条查询独立扫描数据源，不共享结果或中间计划 | `cache`：按规范化 SQL 缓存精确结果；`reuse`：把同一过滤条件的公共子计划物化为临时表；`full`：在复用前先把兼容指标融合为一条 SQL | 同一数据源内的 Agent 查询有多大复用空间，物化与融合分别在什么时候值得 |
+| E2 | `full_ship`：通过 ZeroTier 把 PostgreSQL 和 ClickHouse 全表作为 CSV 拉到本机 DuckDB | `pushdown`：源端做过滤和投影；`partial_agg`：可分解查询在源端按 Join Key 聚合；`adaptive`：按静态行数估计在 Pushdown 与 Partial Aggregate 间选择 | 跨网络 Data Shipping、下推和部分聚合对传输量的影响；这是历史架构基线 |
+| E3 | `trino_direct`：把完整跨源 SQL 直接提交 Trino，由 Trino 自行完成过滤、列裁剪、动态过滤、Join 和聚合 | `agentir_partial`：AgentIR 在跨源 Join 前插入严格等价的局部聚合；不可等价改写的查询回退到 Direct | 在成熟 Trino 优化器之上，显式的跨源 Join 前聚合还能节省多少资源、改变多少延迟 |
+| E4 | `independent_direct`：每组 4 个 Agent 的 4 条 SQL 逐条提交 Trino，共 4 次查询 | 先比较 `merged_direct`（合成 1 条 Direct SQL），再比较 `agentir_merged_partial`（1 条 SQL 加等价格式预聚合） | 把“跨请求查询合并”与“语义预聚合”拆开，确定收益究竟来自哪里 |
+| E5 | `independent_direct`：3 条共享过滤的查询分别提交 Trino，重复扫描源表和跨源 Join | `shared_source_fragments`：在 PostgreSQL 与 ClickHouse 内各物化一次局部聚合表，3 条最终 SQL 复用；物化、建索引和 `ANALYZE` 都计入总耗时 | 多次查询共享同一源片段时，显式物化能否覆盖写入成本 |
+| E6 | `immediate_concurrent`：4 个请求在各自到达时刻立即提交独立 Trino 查询 | `window_50/100/150ms`：首条请求启动等待窗口，合并窗口内到达的兼容查询；`oracle_batch`：假设所有请求在开始时已知，直接执行 1 条查询 | 在线场景中等待多久能换来查询合并收益，以及距离离线上界还有多少差距 |
+| E7 | 使用 E3 的单节点 Trino 结果：只有 1 个 active Coordinator 节点 | 在同一 Linux 主机增加第二个 active Worker，形成 Coordinator + Worker 两节点 | 增加活动 Trino 进程是否改善延迟；它没有增加物理机器或独立存储 |
+| E8 | 不安全键设计（反事实基线）：缓存键只包含 SQL `template_id`，忽略租户、策略范围和快照 | 策略感知缓存：键包含 `template_id + tenant + policy_scope + snapshot`，并叠加 TTL | 跨 Agent 复用是否会把另一个租户、区域策略或旧快照的数据错误返回 |
+| E9 | `direct_sql`：DeepSeek 读取 Schema 和问题，直接返回一条跨源 Trino SQL | `agentir_plan`：DeepSeek 返回 JSON，其中包含 `strategy` 与 SQL；只有严格等价时选择 `partial_aggregate` | 结构化策略规划能否提高正确率，以及它增加的 Token 和延迟是否值得 |
+
+</div>
+
+### 关键控制
+
+- E1-E7 的正式运行都把每个策略结果与同组基线结果逐行比较。性能数字只统计结果正确的执行。
+- E1、E2、E3、E4 和 E5 会在不同重复轮次旋转策略执行顺序，避免固定先跑某个策略造成的热缓存偏差；E6 和 E9 保持预先定义的顺序，因此它们的结果更依赖具体测量过程。
+- E3 的对照组不是“数据库不做任何优化”，而是完整的 Trino Direct 计划。它已经包含 Connector 下推、动态过滤、Hash Exchange、分区 Join 和部分聚合。
+- E4 的三组条件是逐层递进的：先固定 Direct 语义，只从 4 条查询合并成 1 条；再固定 1 条 SQL，只加入等价格式预聚合。这样可以区分合并收益与预聚合收益。
+- E5 的计时边界比 E3 更宽，它把物化表的创建、索引、统计信息和最终查询全部算入。只有这样，才能避免把准备工作藏在计时之外。
+- E6 的等待时间计入 Agent 延迟和 Makespan。150 ms 窗口取得收益，必须是在把等待本身算作成本之后。
+- E7 的两节点结果与 E3 单节点单独测量相加值比较，不是交替进行的严格 paired run。这个差异需要在解释约 `11%` 退化时保留。
+
+## 查询如何经 Trino 下发到数据源
+
+E3-E9 中，AgentIR 不直接连接 PostgreSQL 或 ClickHouse。它只生成、合并或改写 SQL，然后由实验客户端交给 Trino。Trino 再决定哪些表达式可以交给 Connector，哪些算子必须回到 Trino 的 Stage 中执行。
+
+<figure class="diagram-figure">
+  <div class="diagram-figure__viewport">
+    <img src="{{ '/images/agentir-trino-query-flow.svg' | relative_url }}" alt="SQL 经 Trino Coordinator 规划后，通过 PostgreSQL 和 ClickHouse Connector 读取源端结果，并在 Trino Fragment 中完成 Exchange、Join 和聚合的详细流程">
+  </div>
+  <figcaption>图 2：Trino Direct 与 AgentIR Partial 的完整执行路径。两条路径最终都返回相同的 5 行结果；区别在于经过跨源 Join 的数据形态和数量。E5 的显式源表物化与 E7 的同机第二 Worker 是额外处理，在图底部单独标注。</figcaption>
+</figure>
+
+### 1. 客户端提交 SQL
+
+实验客户端运行在 Linux 节点。`TrinoClient` 使用 HTTP REST 与 Coordinator 通信：
+
+```text
+POST /v1/statement
+X-Trino-User: agentir
+Content-Type: text/plain; charset=utf-8
+
+<SQL text>
+```
+
+Coordinator 返回 JSON 响应和 `nextUri`。客户端继续 `GET` 这些 URI，直到没有下一页，再收集所有结果行和最终统计信息。E3-E9 的 `wall_ms` 从 `POST` 前开始，到最后结果页返回结束，包含 HTTP、规划、调度、执行、Internal Exchange 和结果回传。
+
+ZeroTier 在这里承担实验环境的远程连接与控制，不意味着每次查询都要额外经过一台中心 Mac。E3-E9 的客户端、Trino、PostgreSQL 和 ClickHouse 都位于同一台 Linux 节点。
+
+### 2. Coordinator 解析与生成分布式计划
+
+Trino Coordinator 收到 SQL 后完成：
+
+1. 解析 SQL 语法树；
+2. 通过 `postgresql` 和 `clickhouse` 两个 Catalog 解析表、列和类型；
+3. 执行逻辑优化与代价规划；
+4. 把计划切成 Fragment，并创建 Stage、Task 和 Split；
+5. 调度 SOURCE Fragment、Hash Exchange、Join、聚合和最终 SINGLE Fragment。
+
+实验配置里 `node-scheduler.include-coordinator=true`。因此 E3 的单节点 Trino 中，Coordinator 也参与调度和执行；E7 增加第二个进程后，计划可以分布到 Coordinator 与 Worker 两个节点，但仍然在同一台 Linux 物理机上。
+
+### 3. Connector 生成真正发往源数据库的查询
+
+Trino 不会把完整的联邦 SQL 原样发给两个数据库。它根据 Connector 能力生成各自的源端工作：
+
+- [`postgresql` Connector](https://trino.io/docs/current/connector/postgresql.html) 使用 JDBC 连接到 PostgreSQL 5432。Trino 把 `status = 'paid'`、`amount >= 980` 等可下推条件、所需列和动态过滤交给 PostgreSQL Connector；Connector 通过 JDBC `ResultSet` 读取结果。
+- [`clickhouse` Connector](https://trino.io/docs/current/connector/clickhouse.html) 使用指向 HTTP 8123 端口的 JDBC 连接。除过滤和列裁剪外，ClickHouse Connector 还可以把可分解的 `GROUP BY` 聚合下推成 ClickHouse 查询。
+- 源数据库返回的是 JDBC `ResultSet` 行，不是 E2 中的 CSV 文件。Trino Connector 把行交给对应 SOURCE Fragment，之后由 Trino 执行 Stage 之间的 Exchange 和跨源 Join。
+
+保存的 `EXPLAIN (TYPE DISTRIBUTED)` 可以直接看到这种差异。下面是 `region_pair_high` 的 AgentIR Partial 计划摘要：
+
+```text
+Fragment 4 [SOURCE] PostgreSQL
+  Aggregate[type = PARTIAL, keys = [customer_id, region]]
+  └─ ScanFilter[
+       constraint on [status, amount],
+       columns = [customer_id, region, amount],
+       dynamicFilters = {customer_id = #df_512}
+     ]
+
+Fragment 5 [SOURCE] ClickHouse
+  TableScan[
+    clickhouse:Query[
+      SELECT customer_id, count(*) AS _pfgnrtd_0,
+             sum(value) AS _pfgnrtd_1
+      FROM events
+      WHERE event_type = ? AND value >= ?
+      GROUP BY customer_id
+    ]
+  ]
+```
+
+这一段揭示了一个容易混淆的地方：
+
+- PostgreSQL 侧只见过滤、列裁剪和动态过滤，`GROUP BY` 没有被 PostgreSQL Connector 下推到数据库进程；局部聚合实际由 Trino 的 SOURCE Fragment 执行。
+- ClickHouse 侧则可以把聚合真正下推到 ClickHouse，Trino 只接收 `customer_id`、`count` 和 `sum` 三列。
+- 所以在 E3 和 E4 里，`AgentIR Partial` 更准确的描述是“跨源 Join 前的 Trino 可见局部聚合计划”，而不是“两个源数据库都完成了完整聚合”。
+- E5 才是例外：它通过源数据库客户端显式创建物化表，让 PostgreSQL 和 ClickHouse 都先在本地执行聚合。
+
+### 4. Trino 内完成 Exchange 与跨源 Join
+
+Direct 路径中，两个 SOURCE Fragment 把过滤后的明细交给 Hash Fragment：
+
+```text
+PostgreSQL filtered rows ─┐
+                         ├─ hash exchange by customer_id
+ClickHouse filtered rows ┘
+         → partitioned InnerJoin
+         → partial aggregate by region
+         → final aggregate + sort
+         → 5 output rows
+```
+
+AgentIR Partial 路径中，进入 Join 的数据形态发生变化：
+
+```text
+PG filtered rows → Trino source-stage partial aggregate
+                  (customer_id, region, count, sum)
+
+CH → ClickHouse GROUP BY customer_id
+     (customer_id, count, sum)
+
+two compact streams → hash exchange by customer_id
+                    → InnerJoin
+                    → reconstruct count × count and sum × count
+                    → final aggregate by region
+                    → 5 output rows
+```
+
+Direct 与 Partial 都通过 Trino 完成跨源 Join。AgentIR 没有把 Join 拉到一个自研中心执行器，也没有在查询执行时改变存储引擎；它改变的是提交给 Trino 的 SQL 语义形态，让 Trino 更早地压缩需要跨源传输的数据。
+
+### 5. 结果返回与指标采集
+
+SINGLE Fragment 把结果页返回 Coordinator，Coordinator 再通过 REST 响应交给客户端。客户端对结果做数值归一化，与基线结果逐行比较并计算 SHA-256。性能指标来自 Trino 最终响应中的统计字段：
+
+- `processedRows`：Trino 各 Stage 处理的行数总和，不等同于源表 1.2 亿行；
+- `internalNetworkInputBytes`：Trino Stage 内部 Exchange 接收字节数；
+- `cpuTimeMillis`：任务 CPU 时间；
+- `peakMemoryBytes`：查询运行过程中观察到的峰值内存；
+- 客户端墙钟时间：最接近 Agent 等待结果所需的总时间。
+
+在单节点 E3 中，Internal Exchange 仍然存在并计入统计，但传输走本机网络栈，因此降低 Exchange 字节不一定降低端到端墙钟时间。E7 的双节点 Exchange 经过同机 Docker 网络，仍然没有真实 WAN 延迟。
+
+### E2 与 E5 的非标准路径
+
+E2 的历史 Data Shipping 路径不经过 Trino：Linux 上的 PostgreSQL 用 `COPY ... TO STDOUT` 返回 CSV，ClickHouse 用 HTTP `CSVWithNames` 返回 CSV，本机协调器通过 ZeroTier 接收并写入临时文件，再由本地 DuckDB 加载和 Join。它只用于测量搬运、下推和部分聚合的数量级差异。
+
+E5 的物化阶段也不经过 Trino。协调器直接执行：
+
+```text
+PostgreSQL:
+  CREATE UNLOGGED TABLE ... AS SELECT ...
+  CREATE INDEX ...; ANALYZE ...;
+
+ClickHouse:
+  CREATE TABLE ... ENGINE = MergeTree ORDER BY ...
+  AS SELECT ... GROUP BY ...;
+```
+
+物化完成后，3 条最终查询再通过 `postgresql.public.agentir_shared_orders_950` 和 `clickhouse.agentir.agentir_shared_events_950` 两个 Trino Catalog 执行。E5 的总耗时因此同时覆盖源数据库写入和标准 Trino 查询。
 
 ## 统一实验配置
 
@@ -239,7 +408,7 @@ template_id + tenant + policy_scope + snapshot
 
 </div>
 
-跨租户样例中，North 与 South 返回了各自区域的数据；只按模板缓存时，South 请求命中了 North 的结果，能够被检查明确识别。实验共执行 5 次 Trino 查询并命中 1 次合规缓存。
+策略感知缓存实际执行了 5 次 Trino 查询，并命中 1 次合规缓存。跨租户检查取得了两个不同结果：North 返回 North，South 返回 South。它没有额外发起一次错误的缓存命中，而是用 `North != South` 做反事实检查：如果缓存键只包含模板 ID，同一模板桶将复用 North 的结果并错误返回给 South。这个检查验证的是键设计的危险，不是线上已经发生的数据泄漏。
 
 ### E9：DeepSeek 规划成本
 
@@ -274,7 +443,7 @@ DeepSeek 在这个受控小样本上能稳定选对策略，但结构化规划�
 
 </div>
 
-### SQL 改写：Direct 与源端预聚合
+### SQL 改写：Direct 与 Join 前预聚合
 
 `region_pair_high` 的 Trino Direct 查询直接在跨源明细 Join 上聚合：
 
@@ -294,7 +463,7 @@ GROUP BY o.region
 ORDER BY o.region
 ```
 
-AgentIR 先在两侧按 Join Key 做局部预聚合，再利用
+AgentIR 先构造以 Join Key 为粒度的局部预聚合 SQL；Trino 会把 PostgreSQL 侧的聚合放进 SOURCE Fragment，并把 ClickHouse 侧的聚合进一步下推给 ClickHouse。随后利用
 
 <div class="formula-block" role="math">pair_count = Σ(o.count × e.count)
 pair_score = Σ(o.sum × e.count + e.sum × o.count)</div>
